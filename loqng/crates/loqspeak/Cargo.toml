@@ -6,6 +6,10 @@ rust-version.workspace = true
 license.workspace = true
 description = "Loquendo TTS 6, natively: text in, WAV out, one file"
 
+[lib]
+name = "loqdave"
+path = "src/lib.rs"
+
 [[bin]]
 name = "loqdave"
 path = "src/main.rs"

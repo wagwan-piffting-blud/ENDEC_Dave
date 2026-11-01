@@ -29,12 +29,40 @@ pub struct Engine {
     rt: Box<Runtime>,
     m: Box<Mem>,
     inst: u32,
-    #[allow(dead_code)]
-    pub rate: u32,
+    /// What the caller asked for.
+    rate: u32,
+    /// What the engine runs at; `say` resamples from this to `rate`.
+    native: u32,
+}
+
+/// The rate to run the engine at for a requested one.
+///
+/// The voice data is 16 kHz, which the codec decodes at 8 or 16. It accepts
+/// 11025/22050 and 32000/44100 too, as the same decoders, but Sig still
+/// counts samples at the requested rate: 11025 and 22050 come out
+/// pitch-shifted and read past the end of the unit (an out-of-bounds read in
+/// `loqmsx`), 32000 and 44100 come out silent -- in the ARM engine as well.
+/// So only 8000 and 16000 are rendered by the engine.
+pub fn native_rate(rate: u32) -> u32 {
+    if rate == 8000 {
+        8000
+    } else {
+        16000
+    }
+}
+
+/// The engine is told `InputTextCoding=ansi`: one byte per character, so
+/// text goes in as Latin-1, and anything outside it as `?`, as the vendor
+/// driver (and `loqrs`) sends it.
+pub fn to_ansi(text: &str) -> Vec<u8> {
+    text.chars()
+        .map(|c| if (c as u32) < 0x100 { c as u8 } else { b'?' })
+        .collect()
 }
 
 impl Engine {
     pub fn open(src: &Source, voice: &str, rate: u32) -> Result<Engine, String> {
+        let native = native_rate(rate);
         let (rt, m) = match src {
             Source::BuiltIn => Runtime::built_in(loqng_voice::FILES),
             Source::Disk(lib, data) => Runtime::new(lib, data),
@@ -92,7 +120,7 @@ impl Engine {
             &mut rt,
             &mut m,
             "ttsNewVoice",
-            &[out + 8, inst, vname, rate, endec],
+            &[out + 8, inst, vname, native, endec],
         )?;
 
         let device = rt.cstring(&mut m, "LoqAudioFile");
@@ -114,7 +142,13 @@ impl Engine {
             &[inst, top, acu, scratch],
         )?;
 
-        Ok(Engine { rt, m, inst, rate })
+        Ok(Engine {
+            rt,
+            m,
+            inst,
+            rate,
+            native,
+        })
     }
 
     /// Speak once and take the audio. Raw 16-bit little-endian mono.
@@ -124,16 +158,27 @@ impl Engine {
         if !say.trim_end().ends_with(['.', '!', '?', ';', ':']) {
             say.push('.');
         }
-        let tp = self.rt.cstring(&mut self.m, &say);
-        let at = self.rt.lookup("ttsRead").ok_or("no ttsRead")?;
         let inst = self.inst;
+        // `\speed`, `\pitch`, `\volume` and `\Pw` outlive the utterance they
+        // are in, so a warm engine (`--serve`) would read each request with
+        // the last one's settings. This puts them back first, and changes
+        // nothing for an utterance on a fresh engine. Not `ttsRecallStatus`
+        // after a `ttsSaveStatus`: that cuts every utterance to a third.
+        let reset = self.rt.lookup("ttsSetDefaultAttributes").ok_or("no ttsSetDefaultAttributes")?;
+        let rc = self.rt.call(&mut self.m, reset, &[inst]);
+        if rc != 0 {
+            return Err(format!("ttsSetDefaultAttributes failed, 0x{rc:08x}"));
+        }
+        let tp = self.rt.cbytes(&mut self.m, &to_ansi(&say));
+        let at = self.rt.lookup("ttsRead").ok_or("no ttsRead")?;
         let rc = self.rt.call(&mut self.m, at, &[inst, tp, 1, 0, 1, 2]);
         // `ttsRead` queues the utterance; the worker renders it.
         self.rt.pump();
         if rc != 0 {
             return Err(format!("ttsRead failed, 0x{rc:08x}"));
         }
-        Ok(self.rt.take_sink(GUEST_OUT))
+        let pcm = self.rt.take_sink(GUEST_OUT);
+        Ok(crate::resample::resample(&pcm, self.native, self.rate))
     }
 
     /// Anything the engine wrote to its log, and clear it.

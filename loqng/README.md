@@ -30,7 +30,25 @@ loqdave --file script.txt -o out.wav       # `-` is standard input
 loqdave --serve < requests.tsv             # one request per line, warm
 ```
 
-`--serve` is the mode for a service: the voice loads once, then a short phrase costs about 6 ms instead of 200.
+`--serve` is the mode for a service: the voice loads once, then a short phrase costs about 6 ms instead of 200. The engine keeps `\speed`, `\pitch`, `\volume` and `\Pw` past the utterance that set them, so each request starts with `ttsSetDefaultAttributes`: a request reads the same as it would on a fresh engine, whatever came before it (the whole corpus, each text after a request full of those tags, still matches the ARM captures).
+
+`--rate` takes 8000 to 96000. The voice data is 16 kHz, and the engine itself renders it correctly at 8000 and 16000 only: it accepts 11025/22050 and 32000/44100, but comes out pitch-shifted (reading past the end of the voice data) and silent respectively, in the original ARM engine too. So every other rate is rendered at 16000 and resampled by `loqdave` - a windowed-sinc resampler in integer arithmetic, so the bytes are identical on every platform. 8000 and 16000 stay byte-identical to the ARM engine.
+
+## LoqDave - the desktop app
+
+`gui/` is the same engine behind a window, built like the VTNS app for the VoiceText voices: a text box, Speed/Pitch/Volume on the engine's own 0-100 scale, a sample-rate menu, Save to File (WAV 16/8-bit, A-law and µ-law WAV, AU, raw PCM/A-law/µ-law), and menus that insert Loquendo's control tags:
+
+```text
+Speed / Pitch / Volume   \speed=N \pitch=N \volume=N, around the selection, then back to the slider
+Break                    \@ (about 0.2 s), or , ; . for 0.2 / 0.5 / 0.8 s - this engine has no timed pause
+Say As                   \s spell, \Nt digits one by one, \Nm ordinal, \Nr whole number - on the next word
+Word                     \F don't read, \Pw word by word from here
+Phoneme                  \f native phones, \SAMPA= template, and a Phoneme Builder
+```
+
+Those are the tags that act on this voice, measured from the engine's own phoneme output rather than taken from documentation; the other 50-odd entries in its tag table are accepted and dropped. The Phoneme Builder writes Loquendo's native alphabet (`\fth-HEh-m-`HEI-HTh-HOU`), which can say everything the voice says; SAMPA has no way to reach its r-coloured vowel (`OR:`, "bird") or flap. Before speaking, the app warns about a tag that will be dropped and about a transcription the engine will garble: an unknown or wrongly-cased phone, stress on a vowel that never takes it, or punctuation glued to the tag, which `\f` would read as a phone.
+
+One voice, built in: there is no voice folder to choose. Every render runs in a child process (the app itself, with `--render`), because the engine carries `\speed`, `\pitch`, `\volume` and `\Pw` from one utterance into the next, so each Speak starts clean - and renders exactly the bytes `loqdave` writes for the same text. `gui/build_targets.ps1` builds the installers as VTNS's does: MSI and NSIS here, `.deb` and AppImage in Docker (Docker Desktop for amd64, the Pi 5 for arm64), and a signed, notarized universal `.dmg` on the Mac. `gui/tools/cdp.py` drives a running window over DevTools; `probe_ui.js`, `probe_speak.js` and `probe_save.js` exercise every menu, rate and format.
 
 ## Platforms
 
@@ -45,7 +63,7 @@ loqdave-linux-armv6          arm-unknown-linux-musleabihf    for Pi 1, Zero / Ze
 loqdave-macos-universal      aarch64 + x86_64-apple-darwin   for Apple Silicon and Intel Macs, one file
 ```
 
-`build_targets.ps1` builds all eight from Windows with **no cross toolchain** - the Linux targets are static musl, linked by Rust's own bundled `rust-lld`, and the Windows ones link the C runtime statically. Copy one anywhere and run it. `-NoMac` skips macOS, `-Only <target>` builds one. `-Check` renders a set of phrases (16 kHz, 8 kHz, raw) through every binary - Linux under WSL and `qemu-user`, both macOS slices on the Mac - and demands each output's SHA256 equal `windows-amd64`'s; `-NoBuild -Check` checks what is already in `dist/`.
+`build_targets.ps1` builds all eight from Windows with **no cross toolchain** - the Linux targets are static musl, linked by Rust's own bundled `rust-lld`, and the Windows ones link the C runtime statically. Copy one anywhere and run it. `build_targets.ps1` and `build_macos.sh` hold only what is loqdave's own; the steps every engine shares come from `../../ttsbuild/`, which has to sit two levels above this checkout. `-NoMac` skips macOS, `-Only <target>` builds one. `-Check` renders a set of phrases (16 kHz, 8 kHz, resampled 22.05 and 44.1 kHz, raw) through every binary - Linux under WSL and `qemu-user`, both macOS slices on the Mac - and demands each output's SHA256 equal `windows-amd64`'s; `-NoBuild -Check` checks what is already in `dist/`.
 
 macOS has to be linked on a Mac. `build_targets.ps1` runs `build_macos.sh` over ssh on `-MacHost` (default `wags@192.168.1.86`) in `-MacPath` (default `/Volumes/LocalUser/Documents/loq/loqng`, this checkout as the Mac sees it), which builds both slices, `lipo`s them into one binary and runs the corpus through each - the Intel slice under Rosetta. It is then signed with a Developer ID (hardened runtime) and notarized, so Gatekeeper opens it without a warning; a bare Mach-O cannot be stapled, so the first run checks the ticket online. The login keychain is locked over ssh, so the script asks for the Mac password before it builds. The signing identity and notary API key are stored at the top of `build_macos.sh`. The universal file is 74 MB because each slice carries its own copy of the voice tree. On an M4, a 1,040-character paragraph runs at 136x real time native and 109x under Rosetta.
 
@@ -80,6 +98,7 @@ crates/loqng-data/     .vde .lde .lex .sde .phd .atm .bin parsers
 crates/loqng-codec/    the loqmsx replacement, bit-exact
 crates/loqng-oracle/   wraps loqrs; the ONLY crate allowed to
 xtask/                 capture, replay, engcorpus, engbench, engprof, ...
+gui/                   LoqDave, the desktop app - its own workspace, so Tauri stays out of this one
 ```
 
 The workspace has **no external dependencies**. No serde, no clap, no anyhow - not even for the 4 GB reservation, whose two system calls are declared by hand in `loqng-xrt`.

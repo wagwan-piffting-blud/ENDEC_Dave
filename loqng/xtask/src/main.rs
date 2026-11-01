@@ -26,6 +26,7 @@ mod fon;
 mod fonprobe;
 mod join;
 mod modbases;
+mod oraclesay;
 mod probe;
 mod refpcm;
 mod replay;
@@ -117,6 +118,7 @@ fn main() -> ExitCode {
         "modbases" => modbases::run(&paths, rest),
         "engprobe" => engprobe::run(&paths, rest),
         "engrun" => engrun::run(&paths, rest),
+        "oraclesay" => oraclesay::run(&paths, rest),
         "engcorpus" => engcorpus::run(&paths, rest),
         "engbench" => engbench::run(&paths, rest),
         "engprof" => engprof::run(&paths, rest),

@@ -4551,7 +4551,7 @@ pub fn f_00150770_at(c: &mut Cpu, m: &mut Mem, h: &mut dyn Host, start: u32) {
                     let ea = c.r[5].wrapping_add(0xfec);
                     m.w32(ea, c.r[2]);
                 }
-                c.r[3] = 0x800_u32;
+                c.r[3] = 0x4000_u32;
                 {
                     let ea = c.r[5].wrapping_add(0xb08);
                     m.w32(ea, c.r[3]);

@@ -35,7 +35,12 @@ pub fn run(paths: &Paths, args: &[String]) -> Result<(), String> {
         .map(|s| s.parse().unwrap_or(30))
         .unwrap_or(30);
 
-    let (mut eng, load) = Engine::open(paths)?;
+    let rate: u32 = flag(args, "--rate")
+        .map(|s| s.parse().unwrap_or(16000))
+        .unwrap_or(16000);
+    let hang: Option<f64> = flag(args, "--hang").and_then(|s| s.parse().ok());
+
+    let (mut eng, load) = Engine::open_at(paths, rate)?;
     println!("voice load {load:.2} s");
 
     // A warm-up utterance first: the counters are cleared afterwards, so
@@ -43,9 +48,23 @@ pub fn run(paths: &Paths, args: &[String]) -> Result<(), String> {
     eng.say("Testing one two three.")?;
     take();
 
-    let text = build(chars);
+    // An utterance that never returns cannot be measured at the end, so a
+    // watchdog reads the counters mid-flight and ends the process. The
+    // counters are racy by design, which is fine for finding a loop.
+    if let Some(secs) = hang {
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs_f64(secs));
+            let counts = take();
+            println!("\nstill running after {secs} s; counts so far:");
+            report(&counts, top);
+            report_blocks(&counts, top);
+            std::process::exit(3);
+        });
+    }
+
+    let text = flag(args, "--text").unwrap_or_else(|| build(chars));
     let (dt, bytes) = eng.say(&text)?;
-    let audio = bytes as f64 / 2.0 / 16000.0;
+    let audio = bytes as f64 / 2.0 / rate as f64;
     println!(
         "{chars} characters -> {audio:.2} s of audio in {dt:.2} s \
               ({:.1}x real time, with the counter in)",
@@ -138,6 +157,16 @@ fn report(counts: &[(u32, u64)], top: usize) {
         "\ntop 20 functions are {:.1}% of all instructions",
         100.0 * head as f64 / total as f64
     );
+}
+
+/// The hottest blocks by entry count: in a loop, its blocks.
+fn report_blocks(counts: &[(u32, u64)], top: usize) {
+    let mut hot: Vec<(u32, u64)> = counts.to_vec();
+    hot.sort_by(|a, b| b.1.cmp(&a.1));
+    println!("\n      entries  block     place");
+    for &(at, n) in hot.iter().take(top) {
+        println!("  {n:>11}  {at:08x}  {}", place(at));
+    }
 }
 
 /// `module+offset`, plus the nearest exported symbol at or before it.

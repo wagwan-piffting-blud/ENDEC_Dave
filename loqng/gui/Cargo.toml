@@ -1,0 +1,45 @@
+[package]
+name = "loqdave-gui"
+version = "1.0.0"
+edition = "2021"
+description = "LoqDave: a desktop reader for the Loquendo Dave voice"
+license = "GPL-3.0-or-later"
+
+# Its own workspace: Tauri and serde must not leak into the engine's, which
+# has no external dependencies at all.
+[workspace]
+
+[[bin]]
+name = "loqdave-gui"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+loqdave = { path = "../crates/loqspeak" }
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+
+# The engine workspace's profile, because a dependency's own profile does not
+# apply here: whole-program LTO over 16 MB of generated engine costs minutes
+# and buys nothing (see ../Cargo.toml).
+[profile.release]
+opt-level = 3
+lto = false
+codegen-units = 256
+panic = "abort"
+debug = "line-tables-only"
+
+[profile.release.package.loqng-gen]
+opt-level = 1
+
+# An unoptimised engine renders a sentence in tens of seconds; keep the app
+# itself debuggable and the engine fast. loqng-gen stays at 1 here too: its
+# rule tables take rustc over ten minutes at 3.
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.dev.package.loqng-gen]
+opt-level = 1

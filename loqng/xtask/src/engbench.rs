@@ -32,6 +32,10 @@ pub(crate) struct Engine {
 
 impl Engine {
     pub(crate) fn open(paths: &Paths) -> Result<(Engine, f64), String> {
+        Engine::open_at(paths, RATE as u32)
+    }
+
+    pub(crate) fn open_at(paths: &Paths, rate: u32) -> Result<(Engine, f64), String> {
         let t0 = std::time::Instant::now();
         let (rt, m) = Runtime::new(&paths.lib_dir, &paths.data_dir);
         let (mut rt, mut m) = (Box::new(rt), Box::new(m));
@@ -73,7 +77,7 @@ impl Engine {
             &mut rt,
             &mut m,
             "ttsNewVoice",
-            &[out + 8, inst, vname, 16000, endec],
+            &[out + 8, inst, vname, rate, endec],
         )?;
         let device = rt.cstring(&mut m, "LoqAudioFile");
         let file = rt.cstring(&mut m, GUEST_OUT);

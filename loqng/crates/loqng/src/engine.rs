@@ -358,8 +358,14 @@ impl Runtime {
 
     /// Copy a Rust string into fresh guest memory.
     pub fn cstring(&mut self, m: &mut Mem, s: &str) -> u32 {
-        let a = self.heap.alloc(s.len() as u32 + 1);
-        put_cstr(m, a, s.as_bytes());
+        self.cbytes(m, s.as_bytes())
+    }
+
+    /// A NUL-terminated copy of `b`, for text that is not UTF-8 -- the
+    /// engine's `InputTextCoding=ansi` is one byte per character.
+    pub fn cbytes(&mut self, m: &mut Mem, b: &[u8]) -> u32 {
+        let a = self.heap.alloc(b.len() as u32 + 1);
+        put_cstr(m, a, b);
         a
     }
 

@@ -1,6 +1,5 @@
 target/
 corpus/
-tools/
 notes/
 build/
 *.wav

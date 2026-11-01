@@ -12,6 +12,8 @@ members = [
     "crates/loqng-oracle",
     "xtask",
 ]
+# The desktop app is its own workspace, so Tauri stays out of this one.
+exclude = ["gui"]
 
 [workspace.package]
 version = "0.1.0"

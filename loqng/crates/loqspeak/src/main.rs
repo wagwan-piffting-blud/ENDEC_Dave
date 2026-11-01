@@ -16,10 +16,8 @@ use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-mod engine;
-mod wav;
-
-use engine::{Engine, Source};
+use loqdave::wav;
+use loqdave::{Engine, Source};
 
 const USAGE: &str = "\
 loqspeak — Loquendo TTS 6, natively
@@ -34,7 +32,9 @@ OPTIONS:
     -f, --file <path>    Read the text from a file; `-` is standard input
         --raw            Write headerless 16-bit mono PCM instead of a WAV
         --voice <name>   Voice                                [Dave]
-        --rate <hz>      Sample rate                          [16000]
+        --rate <hz>      Sample rate, 8000 to 96000; the voice is 16 kHz,
+                         so any rate but 8000 and 16000 is
+                         resampled from 16000                 [16000]
         --serve          One request per line on standard input:
                          `<out path><TAB><text>`, one status line per reply
         --lib <dir>      Engine modules, instead of the built-in tree
@@ -174,6 +174,9 @@ fn parse(argv: &[String]) -> Result<Args, String> {
             "--rate" => {
                 let v = next("--rate")?;
                 a.rate = v.parse().map_err(|_| format!("--rate {v}: not a number"))?;
+                if !(8000..=96000).contains(&a.rate) {
+                    return Err(format!("--rate {v}: must be 8000 to 96000"));
+                }
             }
             "--lib" => a.lib = Some(PathBuf::from(next("--lib")?)),
             "--data" => a.data = Some(PathBuf::from(next("--data")?)),

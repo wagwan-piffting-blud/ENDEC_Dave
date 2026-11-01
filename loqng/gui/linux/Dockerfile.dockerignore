@@ -1,0 +1,12 @@
+# The context is loqng; send the sources and the voice tree only.
+.git
+target
+dist
+build
+corpus
+notes
+loqrs/target
+gui/target
+gui/dist
+gui/gen
+**/__pycache__
