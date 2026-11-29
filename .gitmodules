@@ -1,0 +1,3 @@
+[submodule "loqng/ttsbuild"]
+	path = loqng/ttsbuild
+	url = https://github.com/wagwan-piffting-blud/ttsbuild.git

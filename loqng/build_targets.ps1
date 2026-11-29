@@ -1,18 +1,16 @@
 # Build loqdave for every shipping target and collect the results into dist/.
 # The steps are shared by every engine and live in
-# ..\..\ttsbuild\build_targets.common.ps1, which explains each option.
+# ttsbuild/build_targets.common.ps1 (a submodule), which explains each option.
 #
-#     powershell -ExecutionPolicy Bypass -File build_targets.ps1
-#     powershell -ExecutionPolicy Bypass -File build_targets.ps1 -Only linux-arm64
-#     powershell -ExecutionPolicy Bypass -File build_targets.ps1 -NoMac
-#     powershell -ExecutionPolicy Bypass -File build_targets.ps1 -Dist D:\drop
-#     powershell -ExecutionPolicy Bypass -File build_targets.ps1 -Check
-#     powershell -ExecutionPolicy Bypass -File build_targets.ps1 -NoBuild -Check   check dist/ as it is
+#     pwsh -File build_targets.ps1
+#     pwsh -File build_targets.ps1 -Only linux-arm64
+#     pwsh -File build_targets.ps1 -NoMac
+#     pwsh -File build_targets.ps1 -Dist /mnt/d/drop
+#     pwsh -File build_targets.ps1 -Check
+#     pwsh -File build_targets.ps1 -NoBuild -Check   check dist/ as it is
 #
 # -Only takes macos-universal, windows-amd64, windows-x86, linux-amd64,
 # linux-x86, linux-arm64, linux-armv7 or linux-armv6.
-#
-# Run it from PowerShell, not cmd.
 
 param(
     [string]$Only = "",
@@ -37,7 +35,7 @@ $Root = $PSScriptRoot
 $Bin = "loqdave"
 $CrateDir = "."
 $Select = @("-p", "loqdave")
-if (-not $MacPath) { $MacPath = "/Volumes/LocalUser/Documents/loq/loqng" }
+if (-not $MacPath) { $MacPath = "/Users/wags/mnt/wags-desktop-documents/loq/loqng" }
 # An ELF carries its debug info inline, where a PE leaves it in a .pdb, so the
 # workspace's `strip = false` costs 18 MB on every Linux binary. `debuginfo`
 # rather than `symbols`: the symbol table stays, so a fault still names
@@ -65,9 +63,9 @@ function Invoke-AppPre {
     }
 }
 
-# pgo.bat keeps its result in target\dist because a plain
-# `cargo build --release` relinks target\release from the unprofiled objects.
-# Prefer it when it is there.
+# pgo.sh keeps its result in target/dist because a plain
+# `cargo build --release` relinks the release binary from the unprofiled
+# objects. Prefer it when it is there.
 function Get-AppArtifact($x, [string]$p) {
     $pgo = "target/dist/$Bin.exe"
     if ($x.n -eq "windows-amd64" -and (Test-Path $pgo)) {
@@ -79,7 +77,7 @@ function Get-AppArtifact($x, [string]$p) {
 
 # Every run renders each phrase (or only those listed in p). {in} and {out}
 # are the phrase and output files; any other {key} is $CheckPaths[key], a
-# Windows path that is converted for WSL and the Mac. Phrases are written as
+# local path that is converted for Wine and the Mac. Phrases are written as
 # raw ASCII bytes. Only the built-in voice tree is used, as shipped; packcheck.py
 # covers the corpus and the from-disk path.
 $CheckPhrases = @(
@@ -100,4 +98,4 @@ $CheckRuns = @(
 
 # ---- end per-app -------------------------------------------------------------
 
-. (Join-Path $PSScriptRoot "..\..\ttsbuild\build_targets.common.ps1")
+. (Join-Path $PSScriptRoot "ttsbuild/build_targets.common.ps1")

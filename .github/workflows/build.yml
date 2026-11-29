@@ -1,0 +1,32 @@
+# Builds all 8 targets of loqdave on every push and pull request; every push
+# to main is also signed, notarized and released as vYYYY.MM.DD. The steps are
+# in wagwan-piffting-blud/ttsbuild, which loqng/ carries as its ttsbuild
+# submodule; that repo's engine.yml lists the secrets it needs.
+#
+# windows-amd64 is built from loqng/pgo/loqdave-windows-amd64.profdata, the
+# profile a local `sh pgo.sh` leaves. The Mac slices are not checked here:
+# loqng/build_macos.sh checks them with packcheck.py against corpus/, which is
+# not in the repo.
+name: build
+
+on:
+    push:
+        branches: [main]
+    pull_request:
+    workflow_dispatch:
+
+permissions:
+    contents: write
+
+concurrency:
+    group: build-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+    cancel-in-progress: true
+
+jobs:
+    build:
+        uses: wagwan-piffting-blud/ttsbuild/.github/workflows/engine.yml@main
+        with:
+            dir: loqng
+            check: true
+            pgo: true
+        secrets: inherit
