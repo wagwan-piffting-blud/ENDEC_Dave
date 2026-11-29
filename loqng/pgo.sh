@@ -50,6 +50,11 @@ esac
     exit 1
 }
 
+# On CI this runs before build_targets.ps1, which would otherwise be the
+# first to add the target.
+cd "$ROOT"
+rustup target list --installed | grep -qx "$T" || rustup target add "$T"
+
 unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
 export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld
 FLAGS="-Ctarget-feature=+crt-static -Lnative=$XWIN/crt/lib/x86_64 -Lnative=$XWIN/sdk/lib/um/x86_64 -Lnative=$XWIN/sdk/lib/ucrt/x86_64 -Clink-arg=/IGNORE:4099"
