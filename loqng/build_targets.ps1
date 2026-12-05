@@ -65,10 +65,17 @@ function Invoke-AppPre {
 
 # pgo.sh keeps its result in target/dist because a plain
 # `cargo build --release` relinks the release binary from the unprofiled
-# objects. Prefer it when it is there.
-function Get-AppArtifact($x, [string]$p) {
+# objects. When it is there it ships as windows-amd64, and that target is not
+# built again. Get-AppArtifact prefers it too, for a ttsbuild submodule from
+# before Get-AppPrebuilt, which builds the target first and asks after.
+function Get-AppPrebuilt($x) {
     $pgo = "target/dist/$Bin.exe"
-    if ($x.n -eq "windows-amd64" -and (Test-Path $pgo)) {
+    if ($x.n -eq "windows-amd64" -and (Test-Path $pgo)) { return $pgo }
+}
+
+function Get-AppArtifact($x, [string]$p) {
+    $pgo = Get-AppPrebuilt $x
+    if ($pgo) {
         Write-Host "  using the profile-guided build from $pgo" -ForegroundColor DarkGray
         return $pgo
     }

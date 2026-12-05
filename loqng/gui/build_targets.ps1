@@ -1,30 +1,32 @@
 # Build the LoqDave GUI for every shipping target and collect the installers
 # into one folder.
 #
-#     powershell -ExecutionPolicy Bypass -File build_targets.ps1
-#     powershell -ExecutionPolicy Bypass -File build_targets.ps1 -Only linux-arm64
-#     powershell -ExecutionPolicy Bypass -File build_targets.ps1 -Dist D:\drop
-#     powershell -ExecutionPolicy Bypass -File build_targets.ps1 -Arm64Host ""   # arm64 under qemu, slow
+#     pwsh -File build_targets.ps1
+#     pwsh -File build_targets.ps1 -Only linux-arm64
+#     pwsh -File build_targets.ps1 -Dist /mnt/d/drop
+#     pwsh -File build_targets.ps1 -Arm64Host ""   # arm64 here: native on arm64, else qemu (slow)
 #
 # The voice ships inside: crates/loqng-voice bakes engine/{lib,data} into the
 # binary, as it does for the CLI, so there is nothing to install beside it.
 #
-# Unlike the CLI, the GUI cannot be cross-built from here: Tauri links each
-# platform's own webview (WebView2, webkitgtk, WKWebView). So each target
-# builds where that webview lives:
+# Unlike the CLI, the GUI cannot be cross-built: Tauri links each platform's
+# own webview (WebView2, webkitgtk, WKWebView). So each target builds where
+# that webview lives:
 #
-#   windows-amd64    this machine, cargo tauri build      NSIS setup .exe + .msi
-#   linux-amd64      Docker Desktop, linux/Dockerfile     .deb + .AppImage
+#   windows-amd64    a Windows host, cargo tauri build     NSIS setup .exe + .msi
+#   linux-amd64      this host's Docker, linux/Dockerfile  .deb + .AppImage
 #   linux-arm64      the Pi 5's Docker over ssh://         .deb + .AppImage
 #   macos-universal  the Mac over ssh, build_macos.sh      signed, notarized .dmg
 #
+# windows-amd64 is skipped anywhere but Windows (WiX, for the .msi, runs only
+# there); CI builds it on a Windows runner (ttsbuild's engine.yml), as it
+# builds each of the others on a runner of its own.
+#
 # The Linux builds send loqng as context (minus its build output, corpus and
 # notes) and bring the bundles back with --output, so nothing has to be synced
-# to the Pi. The Mac sees this folder over SMB and writes its .dmg straight
+# to the Pi. The Mac sees this folder over NFS and writes its .dmg straight
 # into gui/dist; it asks for the login keychain password (codesign needs it
 # unlocked).
-#
-# Run it from PowerShell, not cmd.
 
 param(
     [string]$Only = "",
@@ -32,7 +34,7 @@ param(
     [switch]$NoDist,
     [string]$Arm64Host = "wags@192.168.1.250",
     [string]$MacHost = "wags@192.168.1.86",
-    [string]$MacGui = "/Volumes/LocalUser/Documents/loq/loqng/gui"
+    [string]$MacGui = "/Users/wags/mnt/wags-desktop-documents/loq/loqng/gui"
 )
 
 $ErrorActionPreference = "Stop"
@@ -42,6 +44,7 @@ $guiDist = Join-Path $gui "dist"
 if (-not $Dist) { $Dist = $guiDist }
 if (-not (Test-Path $Dist)) { New-Item -ItemType Directory -Path $Dist | Out-Null }
 $distFull = (Resolve-Path $Dist).Path
+$onArm64 = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq "Arm64"
 
 $targets = @(
     @{ n = "windows-amd64";   note = "Windows 10/11 x64 (WebView2)" },
@@ -87,6 +90,11 @@ foreach ($x in $targets) {
 
     switch ($x.n) {
         "windows-amd64" {
+            if (-not $IsWindows) {
+                if ($Only) { throw "windows-amd64 builds only on Windows; CI's Windows runner builds it" }
+                Write-Host "  skipped: builds only on Windows; CI's Windows runner builds it" -ForegroundColor Yellow
+                continue
+            }
             $bundle = Join-Path $gui "target/release/bundle"
             # stale installers of an older version must not be collected
             if (Test-Path $bundle) { Remove-Item $bundle -Recurse -Force }
@@ -109,15 +117,15 @@ foreach ($x in $targets) {
             Build-Linux "amd64" ""
         }
         "linux-arm64" {
-            if (-not $Arm64Host) {
-                Write-Host "  no -Arm64Host: building under qemu on Docker Desktop, expect hours" -ForegroundColor Yellow
+            if (-not $Arm64Host -and -not $onArm64) {
+                Write-Host "  no -Arm64Host: building under qemu on this host's Docker, expect hours" -ForegroundColor Yellow
             }
             Build-Linux "arm64" $Arm64Host
         }
         "macos-universal" {
             & ssh -t $MacHost "security unlock-keychain ~/Library/Keychains/login.keychain-db && cd $MacGui && bash build_macos.sh"
             if ($LASTEXITCODE -ne 0) { throw "macos-universal failed" }
-            # build_macos.sh writes it into gui/dist over SMB
+            # build_macos.sh writes it into gui/dist over NFS
             $dmg = Get-ChildItem $guiDist -Filter "LoqDave_*_universal.dmg" |
                 Sort-Object LastWriteTime | Select-Object -Last 1
             if ($guiDist -ne $distFull -and -not $NoDist) {

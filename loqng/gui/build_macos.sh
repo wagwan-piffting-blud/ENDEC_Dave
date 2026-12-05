@@ -5,10 +5,11 @@
 #
 #     ./build_macos.sh
 #     NOTARY_ISSUER= ./build_macos.sh      # sign only
+#     NO_SIGN=1 ./build_macos.sh           # ad-hoc signed, not notarized (CI's pull requests)
 #
 # Run on the Mac, from this folder. Over SSH the login keychain is locked and
 # codesign fails with errSecInternalComponent; run `security unlock-keychain`
-# first (build_targets.ps1 does).
+# first (build_targets.ps1 does). The .dmg lands in dist/.
 
 set -euo pipefail
 
@@ -18,8 +19,8 @@ NOTARY_ISSUER="${NOTARY_ISSUER:-cf1db9e5-65cc-4af6-a1a5-a6516e4b1d88}"
 SIGN_ID="303D624AEF460613E64D9F807DBB15B7939369B9"
 
 export PATH="$HOME/.cargo/bin:$PATH"
-# the source sits on an SMB share; building there is slow and would share
-# target/ with the Windows builds
+# the source sits on an NFS share; building there is slow and would share
+# target/ with the Linux builds
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HOME/.cache/loqdave-gui-target}"
 export MACOSX_DEPLOYMENT_TARGET=11.0
 
@@ -27,6 +28,13 @@ for t in aarch64-apple-darwin x86_64-apple-darwin; do
     rustup target list --installed | grep -qx "$t" || rustup target add "$t"
 done
 cargo tauri --version >/dev/null 2>&1 || cargo install tauri-cli --version "^2" --locked
+
+# Ad-hoc signing needs no identity, so a build without the Developer ID works
+# too; nothing ad-hoc signed can be notarized.
+if [ -n "${NO_SIGN:-}" ]; then
+    export APPLE_SIGNING_IDENTITY=-
+    NOTARY_ISSUER=
+fi
 
 # tauri notarizes and staples the .app itself when these are set
 if [ -n "$NOTARY_ISSUER" ]; then
@@ -41,7 +49,9 @@ cargo tauri build --target universal-apple-darwin --bundles app
 
 app="$bundle/macos/LoqDave.app"
 codesign --verify --deep --strict --verbose=2 "$app"
-codesign -dvv "$app" 2>&1 | grep -E "Authority=Developer ID Application|Timestamp"
+if [ -z "${NO_SIGN:-}" ]; then
+    codesign -dvv "$app" 2>&1 | grep -E "Authority=Developer ID Application|Timestamp"
+fi
 
 # The renderer is this same executable started with --render: prove both
 # slices speak before anything is shipped.
@@ -63,19 +73,19 @@ ln -s /Applications "$stage/Applications"
 hdiutil create -volname LoqDave -srcfolder "$stage" -format ULFO -ov "$dmg"
 rm -rf "$stage"
 
-if [ -z "$NOTARY_ISSUER" ]; then
-    echo "signed $app and $dmg; set NOTARY_ISSUER to notarize"
-    exit 0
+if [ -n "$NOTARY_ISSUER" ]; then
+    # the app inside is stapled already; this staples the image too, so it
+    # opens offline on first launch
+    codesign --force --timestamp --sign "$SIGN_ID" "$dmg"
+    xcrun notarytool submit "$dmg" --wait \
+        --key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER"
+    xcrun stapler staple "$dmg"
+    spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
+    state=notarized
+else
+    state="not notarized"
 fi
-
-# the app inside is stapled already; this staples the image too, so it opens
-# offline on first launch
-codesign --force --timestamp --sign "$SIGN_ID" "$dmg"
-xcrun notarytool submit "$dmg" --wait \
-    --key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER"
-xcrun stapler staple "$dmg"
-spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
 
 mkdir -p dist
 cp "$dmg" dist/
-echo "notarized dist/$(basename "$dmg")"
+echo "dist/$(basename "$dmg"): $state"

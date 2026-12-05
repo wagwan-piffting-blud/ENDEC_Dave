@@ -67,6 +67,15 @@ build() {
         cargo build --release -p loqdave -p xtask --target $T
 }
 
+# sccache (on CI) keys a compile on rustc's arguments, not on the file one of
+# them names, so the profile goes in under a name that changes with it.
+profile_use() {
+    sum=$(sha256sum "$SAVED" | cut -c1-16)
+    mkdir -p "$ROOT/target"
+    cp -f "$SAVED" "$ROOT/target/pgo-use-$sum.profdata"
+    printf '%s' "-Cprofile-use=$ROOT/target/pgo-use-$sum.profdata"
+}
+
 # A later plain `cargo build --release` relinks the release loqdave.exe from
 # the non-profiled objects and silently gives back the 5%, so the shipped
 # binary is kept out of cargo's way.
@@ -80,7 +89,7 @@ ship() {
 if [ "$MODE" = use ]; then
     [ -f "$SAVED" ] || { echo "no $SAVED; make one with a full sh pgo.sh" >&2; exit 1; }
     echo "=== optimised build from $SAVED"
-    build "-Cprofile-use=$SAVED"
+    build "$(profile_use)"
     ship
     exit 0
 fi
@@ -135,7 +144,7 @@ mkdir -p "$(dirname "$SAVED")"
 cp -f "$PROF/merged.profdata" "$SAVED"
 
 echo "=== 4/4  optimised build"
-build "-Cprofile-use=$SAVED"
+build "$(profile_use)"
 
 echo
 echo "=== verifying"

@@ -7,7 +7,8 @@
 #     docker build --platform linux/amd64 -f gui/linux/Dockerfile \
 #         --output type=local,dest=out .
 #
-# Built natively on each host (Docker Desktop for amd64, the Pi 5 for arm64):
+# Built natively on each host (this machine or CI's ubuntu-24.04 for amd64,
+# the Pi 5 or CI's ubuntu-24.04-arm for arm64):
 # under qemu the 16 MB translated engine takes hours to compile.
 
 FROM ubuntu:22.04 AS base
