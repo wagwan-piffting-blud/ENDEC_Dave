@@ -10,8 +10,9 @@
 # loqng/build_macos.sh checks them with packcheck.py against corpus/, which is
 # not in the repo.
 #
-# Every target compiles crates/loqng-eng (19.5 MB of translated Rust, ~95 s
-# alone) and crates/loqng-gen (6.5 MB), which made the one CLI job ~22 min.
+# Every target compiles crates/loqng-eng: 20 MB of translated Rust, split over
+# eight crates that rustc checks in parallel (~7 s on 24 cores; ~95 s back
+# when it was one crate). crates/loqng-gen is only built for xtask's probes.
 # `parallel` builds each target in a job of its own and checks them together
 # after; `sccache` keeps rustc's output between runs, so a push that leaves
 # the engine alone does not compile it again.

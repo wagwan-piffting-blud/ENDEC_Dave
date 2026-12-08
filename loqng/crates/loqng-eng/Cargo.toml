@@ -6,13 +6,42 @@ rust-version.workspace = true
 license.workspace = true
 description = "The Loquendo TTS 6 engine, translated instruction for instruction into Rust"
 
-# GENERATED. Everything in `src` comes from `tools/engxlate.py`; do not edit
-# it by hand. It lives in its own crate for one reason: it is 16 MB of Rust
-# and takes minutes to compile, so it must not be rebuilt when the runtime
-# beside it changes.
+# GENERATED. Everything in `src` and `parts/` comes from `tools/engxlate.py`;
+# do not edit it by hand. It lives apart from the runtime because it is 20 MB
+# of Rust, and the functions are split over the `parts/` crates so that rustc
+# checks them in parallel. The list below must match `PARTS` in engxlate.py.
 [dependencies]
 loqng-xrt = { workspace = true }
+loqng-eng-p0 = { path = "parts/p0" }
+loqng-eng-p1 = { path = "parts/p1" }
+loqng-eng-p2 = { path = "parts/p2" }
+loqng-eng-p3 = { path = "parts/p3" }
+loqng-eng-p4 = { path = "parts/p4" }
+loqng-eng-p5 = { path = "parts/p5" }
+loqng-eng-p6 = { path = "parts/p6" }
+loqng-eng-p7 = { path = "parts/p7" }
 
 [features]
-cover = ["loqng-xrt/cover"]
-prof = ["cover", "loqng-xrt/prof"]
+cover = [
+    "loqng-xrt/cover",
+    "loqng-eng-p0/cover",
+    "loqng-eng-p1/cover",
+    "loqng-eng-p2/cover",
+    "loqng-eng-p3/cover",
+    "loqng-eng-p4/cover",
+    "loqng-eng-p5/cover",
+    "loqng-eng-p6/cover",
+    "loqng-eng-p7/cover",
+]
+prof = [
+    "cover",
+    "loqng-xrt/prof",
+    "loqng-eng-p0/prof",
+    "loqng-eng-p1/prof",
+    "loqng-eng-p2/prof",
+    "loqng-eng-p3/prof",
+    "loqng-eng-p4/prof",
+    "loqng-eng-p5/prof",
+    "loqng-eng-p6/prof",
+    "loqng-eng-p7/prof",
+]

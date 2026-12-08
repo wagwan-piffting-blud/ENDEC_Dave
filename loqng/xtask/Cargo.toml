@@ -7,7 +7,7 @@ license.workspace = true
 description = "Reverse-engineering and differential-testing tools for loqng"
 
 [dependencies]
-loqng = { workspace = true }
+loqng = { workspace = true, features = ["gen"] }
 loqng-data = { workspace = true }
 loqng-oracle = { workspace = true }
 loqng-codec = { workspace = true }

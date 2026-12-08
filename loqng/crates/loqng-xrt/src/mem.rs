@@ -367,9 +367,50 @@ impl Mem {
         }
     }
 
+    /// Under `cover` an unmapped access stops with the block history instead
+    /// of a bare SIGSEGV: the fault alone says nothing about where it came from.
+    #[cfg(feature = "cover")]
+    #[inline(always)]
+    fn check(&self, what: &str, a: u32, n: u32) {
+        if !self.mapped(a, n) {
+            unmapped(what, a);
+        }
+    }
+
+    #[cfg(not(feature = "cover"))]
+    #[inline(always)]
+    fn check(&self, _what: &str, _a: u32, _n: u32) {}
+
+    /// Under `cover`, `LOQ_WATCH=0x...` reports every write that touches that
+    /// guest word, with the block history: who corrupts a field.
+    #[cfg(feature = "cover")]
+    #[inline(always)]
+    fn watch(&self, a: u32, n: u32, v: u32) {
+        static AT: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
+        let at = AT.get_or_init(|| {
+            std::env::var("LOQ_WATCH")
+                .ok()
+                .and_then(|s| u32::from_str_radix(s.trim_start_matches("0x"), 16).ok())
+        });
+        if let Some(w) = *at {
+            if a < w.wrapping_add(4) && w < a.wrapping_add(n) {
+                let old = if self.mapped(w, 4) { self.r32(w & !3) } else { 0 };
+                eprintln!(
+                    "[watch] {n}-byte write of 0x{v:x} at 0x{a:08x} (word 0x{w:08x} was 0x{old:08x}){}",
+                    super::where_from()
+                );
+            }
+        }
+    }
+
+    #[cfg(not(feature = "cover"))]
+    #[inline(always)]
+    fn watch(&self, _a: u32, _n: u32, _v: u32) {}
+
     #[inline(always)]
     pub fn r8(&self, a: u32) -> u8 {
         debug_assert!(self.mapped(a, 1), "ldrb from unmapped 0x{a:08x}");
+        self.check("ldrb from", a, 1);
         unsafe { *self.at(a) }
     }
 
@@ -377,6 +418,7 @@ impl Mem {
     pub fn r16(&self, a: u32) -> u16 {
         debug_assert!(a & 1 == 0, "unaligned ldrh at 0x{a:08x}");
         debug_assert!(self.mapped(a, 2), "ldrh from unmapped 0x{a:08x}");
+        self.check("ldrh from", a, 2);
         unsafe { u16::from_le((self.at(a) as *const u16).read_unaligned()) }
     }
 
@@ -384,12 +426,15 @@ impl Mem {
     pub fn r32(&self, a: u32) -> u32 {
         debug_assert!(a & 3 == 0, "unaligned ldr at 0x{a:08x}");
         debug_assert!(self.mapped(a, 4), "ldr from unmapped 0x{a:08x}");
+        self.check("ldr from", a, 4);
         unsafe { u32::from_le((self.at(a) as *const u32).read_unaligned()) }
     }
 
     #[inline(always)]
     pub fn w8(&mut self, a: u32, v: u8) {
         debug_assert!(self.mapped(a, 1), "strb to unmapped 0x{a:08x}");
+        self.check("strb to", a, 1);
+        self.watch(a, 1, v as u32);
         unsafe { *self.at(a) = v };
     }
 
@@ -397,6 +442,8 @@ impl Mem {
     pub fn w16(&mut self, a: u32, v: u16) {
         debug_assert!(a & 1 == 0, "unaligned strh at 0x{a:08x}");
         debug_assert!(self.mapped(a, 2), "strh to unmapped 0x{a:08x}");
+        self.check("strh to", a, 2);
+        self.watch(a, 2, v as u32);
         unsafe { (self.at(a) as *mut u16).write_unaligned(v.to_le()) };
     }
 
@@ -404,6 +451,8 @@ impl Mem {
     pub fn w32(&mut self, a: u32, v: u32) {
         debug_assert!(a & 3 == 0, "unaligned str at 0x{a:08x}");
         debug_assert!(self.mapped(a, 4), "str to unmapped 0x{a:08x}");
+        self.check("str to", a, 4);
+        self.watch(a, 4, v);
         unsafe { (self.at(a) as *mut u32).write_unaligned(v.to_le()) };
     }
 
@@ -423,6 +472,7 @@ impl Mem {
             bytes.len(),
             super::where_from()
         );
+        self.watch(a, bytes.len() as u32, 0);
         unsafe {
             std::ptr::copy_nonoverlapping(bytes.as_ptr(), self.at(a), bytes.len());
         }
@@ -433,4 +483,11 @@ impl Default for Mem {
     fn default() -> Self {
         Mem::new()
     }
+}
+
+#[cfg(feature = "cover")]
+#[cold]
+#[inline(never)]
+fn unmapped(what: &str, a: u32) -> ! {
+    panic!("{what} unmapped 0x{a:08x}{}", super::where_from())
 }

@@ -12,13 +12,16 @@ description = "A native Rust reimplementation of the Loquendo TTS 6 engine"
 loqng-data = { workspace = true }
 loqng-xrt = { workspace = true }
 loqng-eng = { workspace = true }
-loqng-gen = { workspace = true }
+loqng-gen = { workspace = true, optional = true }
 
 [features]
+# The second translations and documentation tables the probes compare against.
+# Nothing a synthesis build runs uses them, so only `xtask` turns this on.
+gen = ["dep:loqng-gen"]
 # Count block entries in the translated mapper; `xtask fonprobe --xlate`
 # reports which were never reached.
-fon-cover = ["loqng-gen/fon-cover"]
+fon-cover = ["gen", "loqng-gen/fon-cover"]
 # The same for everything `tools/armxlate.py` and `engxlate.py` generate.
-xrt-cover = ["loqng-xrt/cover", "loqng-eng/cover", "loqng-gen/cover"]
+xrt-cover = ["loqng-xrt/cover", "loqng-eng/cover", "loqng-gen?/cover"]
 # Where the time goes, without the mutex that `xrt-cover` takes per block.
 xrt-prof = ["loqng-xrt/prof", "loqng-eng/prof"]

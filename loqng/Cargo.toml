@@ -4,6 +4,7 @@ members = [
     "crates/loqng",
     "crates/loqng-xrt",
     "crates/loqng-eng",
+    "crates/loqng-eng/parts/*",
     "crates/loqng-gen",
     "crates/loqng-voice",
     "crates/loqspeak",
@@ -18,7 +19,9 @@ exclude = ["gui"]
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.75"
+# 1.82 for `safe fn` in `extern` blocks, which `loqng-eng`'s parts call each
+# other through.
+rust-version = "1.82"
 license = "GPL-3.0-or-later"
 
 # `loqrs` is the ARM oracle. Only `loqng-oracle` and `xtask` may depend on it,
@@ -53,13 +56,6 @@ panic = "abort"
 # The shipped binary can strip separately.
 debug = "line-tables-only"
 strip = false
-
-# The translated engine is 166,600 instructions of loads, stores and
-# branches, with very little for the optimiser to find and a great deal for
-# it to chew on. It is compiled once and then cached, so this only costs on a
-# retranslation.
-[profile.release.package.loqng-eng]
-opt-level = 3
 
 # `fon::rules` alone is two megabytes of table.
 [profile.release.package.loqng-gen]

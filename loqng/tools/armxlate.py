@@ -599,7 +599,11 @@ class Fn:
         return body, leaves
 
 
-def emit_function(tr, fn, name):
+def emit_function(tr, fn, name, pieces_of=None):
+    """`pieces_of` is `(over, size)`: a function whose blocks come to more than
+    `over` lines is emitted as pieces of about `size` lines each, behind a
+    dispatcher. rustc's borrow checker costs blocks x assignments per body,
+    so one 37,000-line function took 33 s of a 77 s build."""
     have = {x.address for x in fn.ins}
     labels = {fn.entry}
     for x in fn.ins:
@@ -612,35 +616,14 @@ def emit_function(tr, fn, name):
     # here and no instruction of ours sits at it.
     labels &= have
 
-    out = []
-    if name:
-        out.append("/// `%s`" % name)
-    out += [
-        ("pub fn " + tr.fmt + "(c: &mut Cpu, m: &mut Mem, h: &mut dyn Host) {")
-        % fn.entry,
-        ("    " + tr.fmt + "_at(c, m, h, 0x%x)") % (fn.entry, fn.entry),
-        "}",
-        "",
-        "/// Enter at any of this function's blocks. The engine takes the",
-        "/// address of code that is not a function start, so an indirect",
-        "/// call has to be able to land mid-function.",
-        ("pub fn " + tr.fmt
-         + "_at(c: &mut Cpu, m: &mut Mem, h: &mut dyn Host, start: u32) {")
-        % fn.entry,
-        "    let mut pc: u32 = start;",
-        "    loop {",
-        "        #[cfg(feature = \"cover\")]",
-        "        xrt::hit(pc, &c.r);",
-        "        match pc {",
-    ]
-    live, prev, prev_ins = False, None, None
+    arms, cur, live, prev, prev_ins = [], None, False, None, None
     for x in fn.ins:
         a = x.address
         if a in labels:
             if live:
-                out.append("                pc = 0x%x;" % a)
-                out.append("            }")
-            out.append("            0x%x => {" % a)
+                cur.append("pc = 0x%x;" % a)
+            cur = []
+            arms.append((a, cur))
             live = True
         elif not live:
             raise Unsupported("0x%x is reachable but starts no block" % a)
@@ -648,22 +631,132 @@ def emit_function(tr, fn, name):
             raise Unsupported("gap before 0x%x inside a block" % a)
         tr.prev = prev_ins
         body, leaves = tr.translate(x)
-        out += ["                " + q for q in body]
+        cur += body
         prev, prev_ins = a, x
         if leaves:
-            out.append("            }")
             live, prev, prev_ins = False, None, None
     if live:
         raise Unsupported(("" + tr.fmt + " runs off its end") % fn.entry)
+
+    me = tr.fmt % fn.entry
+    out = []
+    if name:
+        out.append("/// `%s`" % name)
     out += [
-        ('            _ => unreachable!("' + tr.fmt + ': no block at {pc:#x}"),')
-        % fn.entry,
-        "        }",
-        "    }",
+        "pub fn %s(c: &mut Cpu, m: &mut Mem, h: &mut dyn Host) {" % me,
+        "    %s_at(c, m, h, 0x%x)" % (me, fn.entry),
         "}",
         "",
+        "/// Enter at any of this function's blocks. The engine takes the",
+        "/// address of code that is not a function start, so an indirect",
+        "/// call has to be able to land mid-function.",
+        "pub fn %s_at(c: &mut Cpu, m: &mut Mem, h: &mut dyn Host, start: u32) {"
+        % me,
     ]
-    return localise_flags(out), sorted(labels)
+    nowhere = '_ => unreachable!("%s: no block at {pc:#x}"),' % me
+    if pieces_of is None or sum(len(b) for _a, b in arms) <= pieces_of[0]:
+        out += localise_flags(
+            ["    let mut pc: u32 = start;",
+             "    loop {",
+             "        #[cfg(feature = \"cover\")]",
+             "        xrt::hit(pc, &c.r);",
+             "        match pc {"]
+            + match_arms(arms, False)
+            + ["            " + nowhere,
+               "        }",
+               "    }",
+               "}",
+               ""])
+        return out, sorted(labels)
+
+    pieces = cut_pieces(arms, pieces_of[1])
+    end = max(have)
+    spans = [(p[0][0], (pieces[k + 1][0][0] if k + 1 < len(pieces) else end + 4) - 1)
+             for k, p in enumerate(pieces)]
+    out += ["    let mut pc: u32 = start;",
+            "    loop {",
+            "        pc = match pc {"]
+    for k, (lo, hi) in enumerate(spans):
+        out.append("            0x%x..=0x%x => %s_p%d(c, m, h, pc)," % (lo, hi, me, k))
+    out += ["            xrt::RETURN => return,",
+            "            " + nowhere,
+            "        };",
+            "    }",
+            "}",
+            ""]
+    for k, (p, (lo, hi)) in enumerate(zip(pieces, spans)):
+        out += ["fn %s_p%d(c: &mut Cpu, m: &mut Mem, h: &mut dyn Host, start: u32) -> u32 {"
+                % (me, k)]
+        out += localise_flags(
+            ["    let mut pc: u32 = start;",
+             "    loop {",
+             "        if pc.wrapping_sub(0x%x) > 0x%x {" % (lo, hi - lo),
+             "            return pc;",
+             "        }",
+             "        #[cfg(feature = \"cover\")]",
+             "        xrt::hit(pc, &c.r);",
+             "        match pc {"]
+            + match_arms(p, True)
+            + ["            " + nowhere,
+               "        }",
+               "    }",
+               "}",
+               ""])
+    return out, sorted(labels)
+
+
+def match_arms(arms, piece):
+    out = []
+    for a, body in arms:
+        out.append("            0x%x => {" % a)
+        for q in body:
+            if piece and q.strip() == "return;":
+                q = q.replace("return;", "return xrt::RETURN;")
+            out.append("                " + q)
+        out.append("            }")
+    return out
+
+
+JUMP = re.compile(r"\bpc = 0x([0-9a-f]+);")
+
+
+def cut_pieces(arms, size):
+    """Cut the blocks, in address order, into runs of about `size` lines,
+    each cut placed where the fewest direct jumps cross it: crossing costs a
+    return to the dispatcher and a call into the next piece."""
+    index = {a: k for k, (a, _b) in enumerate(arms)}
+    # cross[j]: jumps between arms[:j] and arms[j:].
+    cross = [0] * (len(arms) + 1)
+    for k, (_a, body) in enumerate(arms):
+        for q in body:
+            for t in JUMP.findall(q):
+                j = index.get(int(t, 16))
+                if j is not None and j != k:
+                    lo, hi = min(j, k), max(j, k)
+                    cross[lo + 1] += 1
+                    cross[hi + 1] -= 1
+    for j in range(1, len(cross)):
+        cross[j] += cross[j - 1]
+
+    pieces, start, lines = [], 0, 0
+    for k, (_a, body) in enumerate(arms):
+        lines += len(body) + 2
+        if lines < size * 3 // 4:
+            continue
+        if lines >= size * 5 // 4 or k == len(arms) - 1:
+            window = range(start + 1, k + 2)
+            sizes, acc = {}, 0
+            for j in range(start, k + 1):
+                acc += len(arms[j][1]) + 2
+                sizes[j + 1] = acc
+            best = min((j for j in window if sizes[j] >= size * 3 // 4),
+                       key=lambda j: (cross[j] if j < len(arms) else 0, abs(sizes[j] - size)))
+            pieces.append(arms[start:best])
+            start = best
+            lines = sum(len(b) + 2 for _a, b in arms[start:k + 1])
+    if start < len(arms):
+        pieces.append(arms[start:])
+    return pieces
 
 
 # A statement that can reach other translated code, an import, or the FPA
@@ -700,7 +793,7 @@ def localise_flags(out):
             done.append(pad + "c.f = f;")
             done.append(line.replace("c.f", "f"))
             done.append(pad + "f = c.f;")
-        elif body == "return;":
+        elif body == "return;" or body.startswith("return "):
             done.append(pad + "c.f = f;")
             done.append(line)
         else:

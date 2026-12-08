@@ -116,12 +116,12 @@ pub(crate) fn where_from() -> String {
     if r.is_empty() {
         return String::from("\n  (rebuild with `--features xrt-cover` to see where from)");
     }
-    let mut s = String::from("\n  last blocks entered, oldest first:");
-    for chunk in r.chunks(8) {
-        s.push_str("\n   ");
-        for (a, _) in chunk {
-            s.push_str(&format!(" {a:08x}"));
-        }
+    let mut s = String::from("\n  last blocks entered, oldest first, with r0-r3 and lr on entry:");
+    for (a, regs) in &r {
+        s.push_str(&format!(
+            "\n    {a:08x}  r0={:08x} r1={:08x} r2={:08x} r3={:08x} lr={:08x}",
+            regs[0], regs[1], regs[2], regs[3], regs[14]
+        ));
     }
     let (at, regs) = r[r.len() - 1];
     s.push_str(&format!("\n  registers on entry to {at:08x}:"));
@@ -228,6 +228,11 @@ pub fn hits(pc: u32) -> u64 {
         .and_then(|h| h.get(&pc).copied())
         .unwrap_or(0)
 }
+
+/// What a piece of a split function hands back to its dispatcher when the
+/// guest function returns, in place of the next block's address. No block
+/// is at it: code is word-aligned and well below the top of the space.
+pub const RETURN: u32 = u32::MAX;
 
 #[derive(Clone, Default, Debug)]
 pub struct Cpu {

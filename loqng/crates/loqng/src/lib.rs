@@ -46,6 +46,7 @@ pub mod top;
 
 /// Generated tables and cross-check translations. Their own crate so that a
 /// runtime edit does not recompile three megabytes of them.
+#[cfg(feature = "gen")]
 pub use loqng_gen::{fon, sig};
 pub mod engine;
 

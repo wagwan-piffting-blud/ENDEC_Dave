@@ -1744,7 +1744,6 @@ version = "0.1.0"
 dependencies = [
  "loqng-data",
  "loqng-eng",
- "loqng-gen",
  "loqng-xrt",
 ]
 
@@ -1756,11 +1755,68 @@ version = "0.1.0"
 name = "loqng-eng"
 version = "0.1.0"
 dependencies = [
+ "loqng-eng-p0",
+ "loqng-eng-p1",
+ "loqng-eng-p2",
+ "loqng-eng-p3",
+ "loqng-eng-p4",
+ "loqng-eng-p5",
+ "loqng-eng-p6",
+ "loqng-eng-p7",
  "loqng-xrt",
 ]
 
 [[package]]
-name = "loqng-gen"
+name = "loqng-eng-p0"
+version = "0.1.0"
+dependencies = [
+ "loqng-xrt",
+]
+
+[[package]]
+name = "loqng-eng-p1"
+version = "0.1.0"
+dependencies = [
+ "loqng-xrt",
+]
+
+[[package]]
+name = "loqng-eng-p2"
+version = "0.1.0"
+dependencies = [
+ "loqng-xrt",
+]
+
+[[package]]
+name = "loqng-eng-p3"
+version = "0.1.0"
+dependencies = [
+ "loqng-xrt",
+]
+
+[[package]]
+name = "loqng-eng-p4"
+version = "0.1.0"
+dependencies = [
+ "loqng-xrt",
+]
+
+[[package]]
+name = "loqng-eng-p5"
+version = "0.1.0"
+dependencies = [
+ "loqng-xrt",
+]
+
+[[package]]
+name = "loqng-eng-p6"
+version = "0.1.0"
+dependencies = [
+ "loqng-xrt",
+]
+
+[[package]]
+name = "loqng-eng-p7"
 version = "0.1.0"
 dependencies = [
  "loqng-xrt",
