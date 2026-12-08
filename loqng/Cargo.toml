@@ -28,7 +28,6 @@ license = "GPL-3.0-or-later"
 # and only as a dev/tool dependency: `cargo build -p loqng` must never pull in
 # the interpreter. See PLAN.md §7.
 [workspace.dependencies]
-armemu = { path = "loqrs/crates/armemu" }
 loqhost = { path = "loqrs/crates/loqhost" }
 loqng = { path = "crates/loqng" }
 loqng-xrt = { path = "crates/loqng-xrt" }

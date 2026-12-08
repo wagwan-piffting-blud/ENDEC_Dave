@@ -70,7 +70,15 @@ dmg="$bundle/LoqDave_${version}_universal.dmg"
 stage=$(mktemp -d)
 ditto "$app" "$stage/LoqDave.app"
 ln -s /Applications "$stage/Applications"
-hdiutil create -volname LoqDave -srcfolder "$stage" -format ULFO -ov "$dmg"
+# hdiutil fails now and then with "Resource busy" while XProtect or Spotlight
+# is still scanning the freshly copied app, most often on CI's runners. It
+# goes through on a later try.
+for try in 1 2 3 4 5; do
+    hdiutil create -volname LoqDave -srcfolder "$stage" -format ULFO -ov "$dmg" && break
+    [ "$try" -lt 5 ] || exit 1
+    echo "hdiutil create failed (try $try of 5); again in $((try * 10)) s" >&2
+    sleep $((try * 10))
+done
 rm -rf "$stage"
 
 if [ -n "$NOTARY_ISSUER" ]; then

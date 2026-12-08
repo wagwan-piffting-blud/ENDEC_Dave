@@ -117,11 +117,11 @@ To retranslate the engine after changing the translator:
 ```sh
 python tools/engxlate.py crates/loqng-eng/src    # 3.4 s
 rustfmt --edition 2021 crates/loqng-eng/src/*.rs crates/loqng-eng/parts/p*/src/*.rs
-cargo build --release -p loqdave -p xtask        # ~50 s: xtask also builds loqng-gen
+cargo build --release -p loqdave -p xtask        # ~9 s from clean
 target/release/xtask engcorpus                   # the gate
 ```
 
-The engine builds fast because of two things `engxlate.py` does. A guest function over 4,000 lines is emitted as pieces behind a dispatcher, since rustc's borrow checker costs blocks × assignments per function: `FonemaLargo2Stretto_US` alone took 33 s of a 77 s build. And the functions are spread over eight crates under `crates/loqng-eng/parts/` that do not depend on each other, so rustc checks them in parallel; a call into another part goes through an `extern "Rust"` declaration the linker resolves.
+The engine builds fast because of two things `engxlate.py` does. A guest function over 4,000 lines is emitted as pieces behind a dispatcher, since rustc's borrow checker costs blocks × assignments per function: `FonemaLargo2Stretto_US` alone took 33 s of a 77 s build, and its second translation in `loqng-gen` (`tools/fonxlate.py`, split the same way) took 28 s more. And the functions are spread over eight crates under `crates/loqng-eng/parts/` that do not depend on each other, so rustc checks them in parallel; a call into another part goes through an `extern "Rust"` declaration the linker resolves.
 
 ## How it was done
 

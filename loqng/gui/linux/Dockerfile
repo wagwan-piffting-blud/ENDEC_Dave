@@ -23,8 +23,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
 ENV PATH=/root/.cargo/bin:$PATH
-RUN --mount=type=cache,target=/root/.cargo/registry \
-    cargo install tauri-cli --version "^2" --locked
+# Tauri's own build, not `cargo install`: compiling it took CI ~10 minutes a
+# run. It needs glibc 2.35 at most. Keep in step with TAURI_CLI_VERSION in
+# ttsbuild's engine.yml.
+ARG TAURI_CLI_VERSION=2.13.0
+RUN curl -fsSL "https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v${TAURI_CLI_VERSION}/cargo-tauri-$(uname -m)-unknown-linux-gnu.tgz" \
+        | tar -xz -C /root/.cargo/bin cargo-tauri \
+    && cargo tauri --version
 
 WORKDIR /src/loqng
 
