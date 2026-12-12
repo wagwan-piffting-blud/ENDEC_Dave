@@ -63,7 +63,7 @@ FLAGS="-Ctarget-feature=+crt-static -Lnative=$XWIN/crt/lib/x86_64 -Lnative=$XWIN
 # they share are compiled with the same features as when the profile was
 # taken.
 build() {
-    CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="$FLAGS $1" \
+    CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="$FLAGS $1" TTSBUILD_ASSET=loqdave-windows-amd64.exe \
         cargo build --release -p loqdave -p xtask --target $T
 }
 

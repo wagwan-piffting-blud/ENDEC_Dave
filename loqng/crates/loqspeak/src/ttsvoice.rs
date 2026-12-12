@@ -34,6 +34,19 @@ enum Fail {
     Run(String),
 }
 
+static VERSION: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+
+/// The release the executable is (ttsbuild/calver), reported by `voices`;
+/// set at start, as a library reading it at compile time would compile again
+/// on every release.
+pub fn set_version(v: &'static str) {
+    let _ = VERSION.set(v);
+}
+
+fn version() -> &'static str {
+    VERSION.get().copied().unwrap_or("dev")
+}
+
 /// `args` is everything after `--ttsvoice`; the result is the exit code.
 pub fn run(args: &[OsString]) -> i32 {
     let (cmd, rest) = match args.split_first() {
@@ -133,7 +146,7 @@ fn list(o: &Opts) -> Result<(), Fail> {
          \"version\": {},\n    \"vendor\": {},\n    \"voices\": [",
         json(ENGINE),
         json(PRODUCT),
-        json(env!("CARGO_PKG_VERSION")),
+        json(version()),
         json(VENDOR)
     );
     for (k, v) in vs.iter().enumerate() {

@@ -48,6 +48,8 @@ param(
 $ErrorActionPreference = "Stop"
 $gui = $PSScriptRoot
 $root = Split-Path $gui -Parent
+# the release version CI hands the build (ttsbuild/calver/SPEC.md)
+. (Join-Path $root "ttsbuild/calver/gui.ps1")
 $guiDist = Join-Path $gui "dist"
 if (-not $Dist) { $Dist = $guiDist }
 if (-not (Test-Path $Dist)) { New-Item -ItemType Directory -Path $Dist | Out-Null }
@@ -90,7 +92,7 @@ function Build-Windows([string]$triple, [string]$arch) {
     $bundle = Join-Path $rel "bundle"
     # stale installers of an older version must not be collected
     if (Test-Path $bundle) { Remove-Item $bundle -Recurse -Force }
-    $argv = @("tauri", "build", "--bundles", "nsis,msi")
+    $argv = @("tauri", "build", "--bundles", "nsis,msi") + (Get-TauriVersionArgs)
     if ($triple) {
         if ((& rustup target list --installed) -notcontains $triple) {
             & rustup target add $triple
@@ -127,6 +129,7 @@ function Build-Windows([string]$triple, [string]$arch) {
     $portable = Join-Path $bundle "portable/$($conf.productName)_$($conf.version)_$arch-portable.exe"
     New-Item -ItemType Directory -Force -Path (Split-Path $portable -Parent) | Out-Null
     Copy-Item $exe $portable -Force
+    Reset-BundleType $portable
     Collect (@(Get-ChildItem (Join-Path $bundle "nsis") -Filter "*.exe") +
              @(Get-ChildItem (Join-Path $bundle "msi") -Filter "*.msi") +
              @(Get-Item $portable))
@@ -141,6 +144,7 @@ function Build-Linux($arch, $dockerHost) {
     if ($env:ACTIONS_RUNTIME_TOKEN -and $env:ACTIONS_RESULTS_URL) {
         $argv += @("--secret", "id=gha_token,env=ACTIONS_RUNTIME_TOKEN", "--secret", "id=gha_url,env=ACTIONS_RESULTS_URL")
     }
+    $argv += Get-DockerVersionArgs
     $argv += @("-f", (Join-Path $gui "linux/Dockerfile"),
                "--output", "type=local,dest=$tmp", $root)
     & docker @argv

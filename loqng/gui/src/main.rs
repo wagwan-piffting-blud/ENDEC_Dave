@@ -10,6 +10,13 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+// the release version, and updates through Tauri's updater with the button
+// and dialog gui_update adds to the page
+#[path = "../../ttsbuild/calver/calver.rs"]
+mod calver;
+#[path = "../../ttsbuild/calver/gui_update.rs"]
+mod gui_update;
+
 use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -237,6 +244,7 @@ fn render_child(rate: &str) -> i32 {
 }
 
 fn main() {
+    loqdave::ttsvoice::set_version(calver::VERSION);
     let argv: Vec<std::ffi::OsString> = std::env::args_os().collect();
     if argv.get(1).is_some_and(|a| a == "--ttsvoice") {
         std::process::exit(loqdave::ttsvoice::run(&argv[2..]));
@@ -248,6 +256,7 @@ fn main() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             app.manage(Arc::new(App {
                 last: Mutex::new(Notes::default()),
@@ -255,6 +264,7 @@ fn main() {
 
             #[allow(unused_mut)]
             let mut window = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::default())
+                .initialization_script(gui_update::SCRIPT)
                 .title("LoqDave")
                 .inner_size(780.0, 640.0)
                 .min_inner_size(580.0, 500.0);
@@ -272,7 +282,14 @@ fn main() {
             window.build()?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![info, speak, save, notes])
+        .invoke_handler(tauri::generate_handler![
+            info,
+            speak,
+            save,
+            notes,
+            gui_update::update_info,
+            gui_update::update_check
+        ])
         .run(tauri::generate_context!())
         .expect("error while running LoqDave");
 }

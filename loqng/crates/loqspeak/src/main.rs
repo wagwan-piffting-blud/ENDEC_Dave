@@ -15,6 +15,10 @@
 
 #[path = "../../../ttsbuild/ttsvoice/cli.rs"]
 mod cli;
+#[path = "../../../ttsbuild/calver/calver.rs"]
+mod calver;
+#[path = "../../../ttsbuild/calver/update.rs"]
+mod update;
 
 use std::ffi::OsString;
 use std::io::{Read, Write};
@@ -60,6 +64,8 @@ OPTIONS:
     -q, --quiet          Only errors
     -h, --help           This
         --version        Version and what is built in
+        --check-update   Whether a newer release is out
+        --update         Replace this binary with the newest release
 
 Text is read as Latin-1, not UTF-8: the engine is driven with
 `InputTextCoding=ansi`, which is one byte per character.
@@ -67,6 +73,13 @@ Text is read as Latin-1, not UTF-8: the engine is driven with
 
 fn main() -> ExitCode {
     let argv: Vec<OsString> = std::env::args_os().collect();
+    // --version is run()'s own, which says what is built in too
+    if argv.get(1).is_some_and(|a| a != "--version") {
+        if let Some(code) = update::handle("loqdave") {
+            return ExitCode::from(code as u8);
+        }
+    }
+    loqdave::ttsvoice::set_version(calver::VERSION);
     if argv.get(1).is_some_and(|a| a == "--ttsvoice") {
         return ExitCode::from(loqdave::ttsvoice::run(&argv[2..]) as u8);
     }
@@ -105,7 +118,7 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
     if argv.iter().any(|a| a == "--version") {
-        println!("loqspeak {}", env!("CARGO_PKG_VERSION"));
+        println!("loqdave {}", calver::VERSION);
         println!(
             "engine: {} modules, {} exports, translated from ARM",
             loqng::eng::MODULES.len(),

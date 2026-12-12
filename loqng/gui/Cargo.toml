@@ -20,7 +20,9 @@ tauri-build = { version = "2", features = [] }
 loqdave = { path = "../crates/loqspeak" }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
+tauri-plugin-updater = "2"
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 # The engine workspace's profile, because a dependency's own profile does not
 # apply here: whole-program LTO over 16 MB of generated engine costs minutes
