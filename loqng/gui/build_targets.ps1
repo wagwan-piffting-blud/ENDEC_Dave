@@ -112,8 +112,13 @@ function Build-Windows([string]$triple, [string]$arch) {
         # the renderer is the same executable started with --render
         $n = ("Testing one two three." | & $exe --render 16000 | Measure-Object -Character).Characters
         if ($LASTEXITCODE -ne 0 -or $n -lt 1000) { throw "${cur}: the built app does not render" }
-        $doc = & $exe --ttsvoice voices
-        if ($LASTEXITCODE -ne 0 -or -not ($doc -join "`n" | ConvertFrom-Json).voices) {
+        # Start-Process, not &: outside a pipeline PowerShell closes a GUI
+        # program's output pipe ("The pipe is being closed", os error 232)
+        $json = Join-Path ([System.IO.Path]::GetTempPath()) "loqdave-gui-voices.json"
+        $p = Start-Process $exe -ArgumentList "--ttsvoice", "voices" -NoNewWindow -Wait -PassThru -RedirectStandardOutput $json
+        $doc = Get-Content $json -Raw | ConvertFrom-Json
+        Remove-Item $json
+        if ($p.ExitCode -ne 0 -or -not $doc.voices) {
             throw "${cur}: the built app does not answer --ttsvoice voices"
         }
     } finally {
