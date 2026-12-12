@@ -12,6 +12,7 @@
 //! loqspeak --serve < requests.tsv
 //! ```
 
+use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -26,6 +27,9 @@ USAGE:
     loqspeak [text] [options]
     loqspeak --file <path>|- [options]
     loqspeak --serve
+    loqspeak --ttsvoice voices|speak|serve ...
+                         The system-voice protocol, for the SAPI 5, macOS
+                         and speech-dispatcher front ends
 
 OPTIONS:
     -o, --out <path>     WAV output; `-` is standard output  [speech.wav]
@@ -48,6 +52,10 @@ Text is read as Latin-1, not UTF-8: the engine is driven with
 ";
 
 fn main() -> ExitCode {
+    let argv: Vec<OsString> = std::env::args_os().collect();
+    if argv.get(1).is_some_and(|a| a == "--ttsvoice") {
+        return ExitCode::from(loqdave::ttsvoice::run(&argv[2..]) as u8);
+    }
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

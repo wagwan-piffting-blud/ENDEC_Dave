@@ -20,6 +20,11 @@ pub enum Source {
     BuiltIn,
     /// Read from disk, as `(lib, data)`.
     Disk(PathBuf, PathBuf),
+    /// A voice's data folder on disk over the built-in tree, as `(lib,
+    /// data)`: a file both have is read from the built-in tree, so the
+    /// folder adds only the voice's own files. `lib` is needed only when
+    /// nothing is built in.
+    Overlay(Option<PathBuf>, PathBuf),
 }
 
 /// Boxed, and boxed *before* the engine runs: a worker thread takes raw
@@ -66,6 +71,12 @@ impl Engine {
         let (rt, m) = match src {
             Source::BuiltIn => Runtime::built_in(loqng_voice::FILES),
             Source::Disk(lib, data) => Runtime::new(lib, data),
+            // Without a lib folder `data` is mounted in its place, since an
+            // empty one mounts nothing at all; the modules are then the
+            // built-in ones, which are read first.
+            Source::Overlay(lib, data) => {
+                Runtime::with(lib.as_ref().unwrap_or(data), data, loqng_voice::FILES)
+            }
         };
         let (mut rt, mut m) = (Box::new(rt), Box::new(m));
         rt.init(&mut m);

@@ -1,5 +1,5 @@
 # Builds all 8 targets of loqdave, and the LoqDave GUI's installers (Windows
-# x64, Linux amd64 and arm64, macOS universal), on every push and pull
+# x64 and x86, Linux amd64 and arm64, macOS universal), on every push and pull
 # request; every push to main is also signed, notarized and released as
 # vYYYY.MM.DD. The steps are in wagwan-piffting-blud/ttsbuild, which loqng/
 # carries as its ttsbuild submodule; that repo's engine.yml lists the secrets
@@ -41,4 +41,5 @@ jobs:
             parallel: true
             sccache: true
             gui_dir: loqng/gui
+            gui_x86: true
         secrets: inherit

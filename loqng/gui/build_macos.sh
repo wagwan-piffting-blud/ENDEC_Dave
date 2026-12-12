@@ -1,11 +1,14 @@
 #!/bin/bash
 # Build LoqDave.app and LoqDave.dmg for macOS as one universal bundle (Apple
 # silicon + Intel), signed with the Developer ID certificate pinned in
-# tauri.conf.json and notarized with the App Store Connect API key.
+# tauri.conf.json and notarized with the App Store Connect API key. The app
+# carries the system speech extension (ttsbuild/ttsvoice/macos): Dave, and any
+# voice in the folder below, become macOS voices once the app is notarized.
 #
 #     ./build_macos.sh
 #     NOTARY_ISSUER= ./build_macos.sh      # sign only
 #     NO_SIGN=1 ./build_macos.sh           # ad-hoc signed, not notarized (CI's pull requests)
+#     DIST_DIR=/tmp/out ./build_macos.sh   # the .dmg somewhere other than dist/
 #
 # Run on the Mac, from this folder. Over SSH the login keychain is locked and
 # codesign fails with errSecInternalComponent; run `security unlock-keychain`
@@ -17,6 +20,8 @@ NOTARY_KEY="${NOTARY_KEY:-$HOME/Desktop/AuthKey_Y6PN7AAF76.p8}"
 NOTARY_KEY_ID="${NOTARY_KEY_ID:-Y6PN7AAF76}"
 NOTARY_ISSUER="${NOTARY_ISSUER:-cf1db9e5-65cc-4af6-a1a5-a6516e4b1d88}"
 SIGN_ID="303D624AEF460613E64D9F807DBB15B7939369B9"
+here=$(cd "$(dirname "$0")" && pwd -P)
+dist="${DIST_DIR:-dist}"
 
 export PATH="$HOME/.cargo/bin:$PATH"
 # the source sits on an NFS share; building there is slow and would share
@@ -30,37 +35,53 @@ done
 cargo tauri --version >/dev/null 2>&1 || cargo install tauri-cli --version "^2" --locked
 
 # Ad-hoc signing needs no identity, so a build without the Developer ID works
-# too; nothing ad-hoc signed can be notarized.
+# too; nothing ad-hoc signed can be notarized, and macOS lists the speech
+# extension's voices only from a notarized app.
+sign=$SIGN_ID
 if [ -n "${NO_SIGN:-}" ]; then
     export APPLE_SIGNING_IDENTITY=-
+    sign=-
     NOTARY_ISSUER=
 fi
 
-# tauri notarizes and staples the .app itself when these are set
-if [ -n "$NOTARY_ISSUER" ]; then
-    export APPLE_API_KEY="$NOTARY_KEY_ID"
-    export APPLE_API_ISSUER="$NOTARY_ISSUER"
-    export APPLE_API_KEY_PATH="$NOTARY_KEY"
-fi
-
+# No APPLE_API_* for tauri: it would notarize the app before the extension
+# goes in, which breaks the seal; the app is notarized below instead.
+unset APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_PATH
 bundle="$CARGO_TARGET_DIR/universal-apple-darwin/release/bundle"
 rm -rf "$bundle"
 cargo tauri build --target universal-apple-darwin --bundles app
 
+# The extension runs a sandboxed copy of the app's own binary as its engine;
+# the sandbox lets it read voices on disk only from this folder, which
+# crates/loqspeak/src/voices.rs searches too.
 app="$bundle/macos/LoqDave.app"
+exe="$app/Contents/MacOS/loqdave-gui"
+bash "$here/../ttsbuild/ttsvoice/macos/build_appex.sh" --app "$app" \
+    --helper "$exe" \
+    --bundle-id io.github.wagwan-piffting-blud.loqdave --product LoqDave \
+    --voices-dir "~/Library/Application Support/LoqDave/voices" \
+    --sign "$sign" --resign-app
 codesign --verify --deep --strict --verbose=2 "$app"
-if [ -z "${NO_SIGN:-}" ]; then
-    codesign -dvv "$app" 2>&1 | grep -E "Authority=Developer ID Application|Timestamp"
-fi
 
 # The renderer is this same executable started with --render: prove both
 # slices speak before anything is shipped.
-exe="$app/Contents/MacOS/loqdave-gui"
 for a in arm64 x86_64; do
     n=$(printf 'Testing one two three.' | arch -$a "$exe" --render 16000 | wc -c)
     [ "$n" -gt 10000 ] || { echo "$a slice rendered $n bytes" >&2; exit 1; }
     echo "$a slice renders: $n bytes"
 done
+
+if [ -n "$NOTARY_ISSUER" ]; then
+    zip="$bundle/LoqDave-notarize.zip"
+    ditto -c -k --keepParent "$app" "$zip"
+    xcrun notarytool submit "$zip" --wait \
+        --key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER"
+    xcrun stapler staple "$app"
+    rm -f "$zip"
+fi
+if [ -z "${NO_SIGN:-}" ]; then
+    codesign -dvv "$app" 2>&1 | grep -E "Authority=Developer ID Application|Timestamp"
+fi
 
 # Not tauri's dmg bundler: its bundle_dmg.sh lays the window out by scripting
 # Finder, which fails over SSH. hdiutil needs no session. ditto keeps the
@@ -94,6 +115,6 @@ else
     state="not notarized"
 fi
 
-mkdir -p dist
-cp "$dmg" dist/
-echo "dist/$(basename "$dmg"): $state"
+mkdir -p "$dist"
+cp "$dmg" "$dist/"
+echo "$dist/$(basename "$dmg"): $state"

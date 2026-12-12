@@ -237,6 +237,10 @@ fn render_child(rate: &str) -> i32 {
 }
 
 fn main() {
+    let argv: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if argv.get(1).is_some_and(|a| a == "--ttsvoice") {
+        std::process::exit(loqdave::ttsvoice::run(&argv[2..]));
+    }
     let args: Vec<String> = std::env::args().collect();
     if args.get(1).map(String::as_str) == Some("--render") {
         std::process::exit(render_child(args.get(2).map(String::as_str).unwrap_or("16000")));

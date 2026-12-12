@@ -4,6 +4,8 @@
 pub mod engine;
 pub mod resample;
 mod resample_table;
+pub mod ttsvoice;
+pub mod voices;
 pub mod wav;
 
 pub use engine::{native_rate, to_ansi, Engine, Source};
