@@ -25,14 +25,17 @@ There is **no tolerance anywhere**, including prosody floats. A capture either m
 One executable, 35 MB, with the voice tree baked in. Nothing beside it, no install step.
 
 ```sh
-loqdave "Hello there." -o hello.wav
+loqdave "Hello there."                     # plays it
+loqdave --rate 3 --pitch -2 "Hello there." hello.wav
 loqdave --file script.txt -o out.wav       # `-` is standard input
 loqdave --serve < requests.tsv             # one request per line, warm
 ```
 
+With no output file (`-o`, or a last word ending in `.wav`) the speech plays. `--voice` takes Dave or a voice found on disk (`--voices <dir>`, see System voices); `--rate` and `--pitch` go from -10 to 10 and `--volume` from 0 to 100, the scales every ttsbuild engine's CLI shares. Rate and pitch become `\speed=` and `\pitch=` on the voice's own scale, so they stop where the voice does (0.39x to 1.95x for Dave).
+
 `--serve` is the mode for a service: the voice loads once, then a short phrase costs about 6 ms instead of 200. The engine keeps `\speed`, `\pitch`, `\volume` and `\Pw` past the utterance that set them, so each request starts with `ttsSetDefaultAttributes`: a request reads the same as it would on a fresh engine, whatever came before it (the whole corpus, each text after a request full of those tags, still matches the ARM captures).
 
-`--rate` takes 8000 to 96000. The voice data is 16 kHz, and the engine itself renders it correctly at 8000 and 16000 only: it accepts 11025/22050 and 32000/44100, but comes out pitch-shifted (reading past the end of the voice data) and silent respectively, in the original ARM engine too. So every other rate is rendered at 16000 and resampled by `loqdave` - a windowed-sinc resampler in integer arithmetic, so the bytes are identical on every platform. 8000 and 16000 stay byte-identical to the ARM engine.
+`--sample-rate` takes 8000 to 96000 (so does `--rate`, as it always has: a value of 8000 or more is a sample rate, -10 to 10 a speed). The voice data is 16 kHz, and the engine itself renders it correctly at 8000 and 16000 only: it accepts 11025/22050 and 32000/44100, but comes out pitch-shifted (reading past the end of the voice data) and silent respectively, in the original ARM engine too. So every other rate is rendered at 16000 and resampled by `loqdave` - a windowed-sinc resampler in integer arithmetic, so the bytes are identical on every platform. 8000 and 16000 stay byte-identical to the ARM engine.
 
 ## LoqDave - the desktop app
 

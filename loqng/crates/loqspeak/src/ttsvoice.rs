@@ -185,8 +185,9 @@ fn level(factor: f64, [lo, mid, hi]: [f64; 3]) -> u32 {
 }
 
 /// The text as the engine gets it. Tags only where they change something, so
-/// the defaults render exactly what `loqdave` renders for the same text.
-fn tagged(v: &Voice, text: &str, rate: f64, pitch: f64) -> String {
+/// the defaults render exactly what `loqdave` renders for the same text. The
+/// CLI's --rate and --pitch use it too.
+pub fn tagged(v: &Voice, text: &str, rate: f64, pitch: f64) -> String {
     let speed = level(3f64.powf(rate.clamp(-10.0, 10.0) / 10.0), v.speed);
     let base = level(2f64.powf(pitch.clamp(-10.0, 10.0) / 20.0), v.baseline);
     let mut s = String::new();
@@ -205,7 +206,8 @@ fn tagged(v: &Voice, text: &str, rate: f64, pitch: f64) -> String {
     s
 }
 
-fn gain(pcm: &mut [u8], volume: f64) {
+/// `volume` (0..100) as a gain on 16-bit samples, rounded half away from zero.
+pub fn gain(pcm: &mut [u8], volume: f64) {
     let v = volume.clamp(0.0, 100.0).round() as i32;
     if v == 100 {
         return;

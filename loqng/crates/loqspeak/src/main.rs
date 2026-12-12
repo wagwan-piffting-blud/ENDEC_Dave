@@ -6,17 +6,22 @@
 //! original on every capture in the corpus.
 //!
 //! ```text
-//! loqspeak "Hello there." -o hello.wav
-//! loqspeak --file script.txt -o out.wav
-//! type script.txt | loqspeak --file - -o - > out.wav
-//! loqspeak --serve < requests.tsv
+//! loqdave "Hello there."
+//! loqdave --voice DaveMSX --rate 3 "Hello there." hello.wav
+//! loqdave --file script.txt -o out.wav
+//! type script.txt | loqdave --file - -o - > out.wav
+//! loqdave --serve < requests.tsv
 //! ```
+
+#[path = "../../../ttsbuild/ttsvoice/cli.rs"]
+mod cli;
 
 use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use loqdave::voices;
 use loqdave::wav;
 use loqdave::{Engine, Source};
 
@@ -24,21 +29,30 @@ const USAGE: &str = "\
 loqspeak — Loquendo TTS 6, natively
 
 USAGE:
-    loqspeak [text] [options]
-    loqspeak --file <path>|- [options]
-    loqspeak --serve
-    loqspeak --ttsvoice voices|speak|serve ...
+    loqdave [options] [text ...] [out.wav]
+    loqdave [options] --file <path>|- [out.wav]
+    loqdave --serve
+    loqdave --ttsvoice voices|speak|serve ...
                          The system-voice protocol, for the SAPI 5, macOS
                          and speech-dispatcher front ends
 
+With no output file the speech plays.
+
 OPTIONS:
-    -o, --out <path>     WAV output; `-` is standard output  [speech.wav]
+    -o, --out <path>     WAV output, as is a last word ending in .wav;
+                         `-` is standard output
     -f, --file <path>    Read the text from a file; `-` is standard input
+        --voice <name>   Dave, or a voice found on disk (DaveMSX ...)  [Dave]
+        --rate <r>       Speed, -10 to 10; 10 is three times as fast,
+                         within what the voice allows             [0]
+        --pitch <p>      Pitch, -10 to 10                         [0]
+        --volume <v>     Volume, 0 to 100                         [100]
+        --sample-rate <hz>
+                         8000 to 96000; the voice is 16 kHz, so any
+                         rate but 8000 and 16000 is resampled from
+                         16000. --rate takes it too, from 8000 up [16000]
+        --voices <dir>   Also look for voices in <dir>
         --raw            Write headerless 16-bit mono PCM instead of a WAV
-        --voice <name>   Voice                                [Dave]
-        --rate <hz>      Sample rate, 8000 to 96000; the voice is 16 kHz,
-                         so any rate but 8000 and 16000 is
-                         resampled from 16000                 [16000]
         --serve          One request per line on standard input:
                          `<out path><TAB><text>`, one status line per reply
         --lib <dir>      Engine modules, instead of the built-in tree
@@ -66,12 +80,18 @@ fn main() -> ExitCode {
 }
 
 struct Args {
-    text: Option<String>,
+    words: Vec<String>,
     file: Option<String>,
-    out: String,
+    out: Option<String>,
     raw: bool,
     voice: String,
-    rate: u32,
+    /// The sample rate; None is the voice's own.
+    hz: Option<u32>,
+    /// The protocol's -10..10 speed and pitch, and 0..100 volume.
+    speed: f64,
+    pitch: f64,
+    volume: f64,
+    dirs: Vec<PathBuf>,
     serve: bool,
     lib: Option<PathBuf>,
     data: Option<PathBuf>,
@@ -103,11 +123,14 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
 
-    let a = parse(&argv)?;
-    let src = source(&a)?;
+    let mut a = parse(&argv)?;
 
     if a.serve {
+        let src = source(&a)?;
         return serve(&src, &a);
+    }
+    if a.out.is_none() {
+        a.out = cli::trailing_out(&mut a.words, a.file.is_some());
     }
 
     let text = read_text(&a)?;
@@ -115,13 +138,36 @@ fn run() -> Result<(), String> {
         return Err("no text to speak (try --help)".into());
     }
 
+    // --lib/--data name the tree; otherwise the voice is Dave or one found on
+    // disk, by id or name, as --ttsvoice lists them.
+    let (src, stem, voice) = if a.lib.is_some() || a.data.is_some() {
+        (source(&a)?, a.voice.clone(), None)
+    } else {
+        let (vs, _) = voices::find(&a.dirs);
+        let names: Vec<String> = vs.iter().map(|v| v.name.clone()).collect();
+        let v = vs
+            .into_iter()
+            .find(|v| v.id.eq_ignore_ascii_case(&a.voice) || v.name.eq_ignore_ascii_case(&a.voice))
+            .ok_or_else(|| format!("no voice {}; the voices are {}", a.voice, names.join(", ")))?;
+        (v.source(), v.stem.clone(), Some(v))
+    };
+    let hz = a.hz.unwrap_or_else(|| voice.as_ref().map_or(16000, |v| v.rate));
+    let text = match &voice {
+        Some(v) if a.speed != 0.0 || a.pitch != 0.0 => loqdave::ttsvoice::tagged(v, &text, a.speed, a.pitch),
+        None if a.speed != 0.0 || a.pitch != 0.0 => {
+            return Err("--rate -10..10 and --pitch need a voice found by --voice, not --lib/--data".into())
+        }
+        _ => text,
+    };
+
     let t0 = std::time::Instant::now();
-    let mut eng = Engine::open(&src, &a.voice, a.rate)?;
+    let mut eng = Engine::open(&src, &stem, hz)?;
     let load = t0.elapsed().as_secs_f64();
 
     let t1 = std::time::Instant::now();
-    let pcm = eng.say(&text)?;
+    let mut pcm = eng.say(&text)?;
     let spoke = t1.elapsed().as_secs_f64();
+    loqdave::ttsvoice::gain(&mut pcm, a.volume);
     if pcm.is_empty() {
         let log = eng.log();
         return Err(format!(
@@ -137,12 +183,16 @@ fn run() -> Result<(), String> {
     let bytes = if a.raw {
         pcm.clone()
     } else {
-        wav::wav(&pcm, a.rate)
+        wav::wav(&pcm, hz)
     };
-    write_out(&a.out, &bytes)?;
+    match &a.out {
+        Some(out) => write_out(out, &bytes)?,
+        None if a.raw => return Err("--raw needs an output file (-o)".into()),
+        None => return cli::play_wav(&bytes),
+    }
 
     if !a.quiet {
-        let secs = pcm.len() as f64 / 2.0 / a.rate as f64;
+        let secs = pcm.len() as f64 / 2.0 / hz as f64;
         eprintln!(
             "{} characters -> {secs:.2} s of audio in {spoke:.2} s \
                    ({:.0}x real time); engine ready in {load:.2} s",
@@ -155,16 +205,30 @@ fn run() -> Result<(), String> {
 
 fn parse(argv: &[String]) -> Result<Args, String> {
     let mut a = Args {
-        text: None,
+        words: Vec::new(),
         file: None,
-        out: "speech.wav".into(),
+        out: None,
         raw: false,
         voice: "Dave".into(),
-        rate: 16000,
+        hz: None,
+        speed: 0.0,
+        pitch: 0.0,
+        volume: 100.0,
+        dirs: Vec::new(),
         serve: false,
         lib: None,
         data: None,
         quiet: false,
+    };
+    let num = |flag: &str, v: &str| -> Result<f64, String> {
+        v.trim().parse::<f64>().ok().filter(|n| n.is_finite()).ok_or_else(|| format!("{flag} {v}: not a number"))
+    };
+    let hz = |v: f64| -> Result<u32, String> {
+        if v.fract() == 0.0 && (8000.0..=96000.0).contains(&v) {
+            Ok(v as u32)
+        } else {
+            Err(format!("sample rate {v}: must be 8000 to 96000"))
+        }
     };
     let mut k = 0;
     while k < argv.len() {
@@ -176,16 +240,23 @@ fn parse(argv: &[String]) -> Result<Args, String> {
                 .ok_or_else(|| format!("{what} needs a value"))
         };
         match arg {
-            "-o" | "--out" => a.out = next("--out")?,
+            "-o" | "--out" => a.out = Some(next("--out")?),
             "-f" | "--file" => a.file = Some(next("--file")?),
             "--voice" => a.voice = next("--voice")?,
+            // -10..10 is the speed every engine's CLI takes; 8000 and up is
+            // the sample rate this flag always meant here
             "--rate" => {
-                let v = next("--rate")?;
-                a.rate = v.parse().map_err(|_| format!("--rate {v}: not a number"))?;
-                if !(8000..=96000).contains(&a.rate) {
-                    return Err(format!("--rate {v}: must be 8000 to 96000"));
+                let v = num("--rate", &next("--rate")?)?;
+                if cli::on_scale(v) {
+                    a.speed = v;
+                } else {
+                    a.hz = Some(hz(v).map_err(|_| format!("--rate {v}: -10 to 10, or a sample rate of 8000 to 96000"))?);
                 }
             }
+            "--sample-rate" => a.hz = Some(hz(num("--sample-rate", &next("--sample-rate")?)?)?),
+            "--pitch" => a.pitch = num("--pitch", &next("--pitch")?)?.clamp(-10.0, 10.0),
+            "--volume" => a.volume = num("--volume", &next("--volume")?)?.clamp(0.0, 100.0),
+            "--voices" => a.dirs.push(PathBuf::from(next("--voices")?)),
             "--lib" => a.lib = Some(PathBuf::from(next("--lib")?)),
             "--data" => a.data = Some(PathBuf::from(next("--data")?)),
             "--raw" => a.raw = true,
@@ -194,7 +265,7 @@ fn parse(argv: &[String]) -> Result<Args, String> {
             other if other.starts_with('-') && other != "-" => {
                 return Err(format!("unknown option `{other}` (try --help)"));
             }
-            other => a.text = Some(other.to_string()),
+            other => a.words.push(other.to_string()),
         }
         k += 1;
     }
@@ -234,7 +305,7 @@ fn read_text(a: &Args) -> Result<String, String> {
             v
         }
         Some(p) => std::fs::read(p).map_err(|e| format!("{p}: {e}"))?,
-        None => return Ok(a.text.clone().unwrap_or_default().trim().to_string()),
+        None => return Ok(a.words.join(" ").trim().to_string()),
     };
     Ok(latin1(raw).trim().to_string())
 }
@@ -258,13 +329,14 @@ fn write_out(path: &str, bytes: &[u8]) -> Result<(), String> {
 /// <samples> <seconds>` or `error <message>`, flushed immediately.
 fn serve(src: &Source, a: &Args) -> Result<(), String> {
     let t0 = std::time::Instant::now();
-    let mut eng = Engine::open(src, &a.voice, a.rate)?;
+    let hz = a.hz.unwrap_or(16000);
+    let mut eng = Engine::open(src, &a.voice, hz)?;
     if !a.quiet {
         eprintln!(
             "loqspeak ready in {:.2} s: {} at {} Hz, {}",
             t0.elapsed().as_secs_f64(),
             a.voice,
-            a.rate,
+            hz,
             if matches!(src, Source::BuiltIn) {
                 "built-in voice tree"
             } else {
@@ -300,7 +372,7 @@ fn serve(src: &Source, a: &Args) -> Result<(), String> {
             let bytes = if a.raw {
                 pcm.clone()
             } else {
-                wav::wav(&pcm, a.rate)
+                wav::wav(&pcm, hz)
             };
             write_out(path, &bytes)?;
             Ok(pcm.len() / 2)
